@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Block Blast Clone</title>
+    <!-- Tailwind CSS (Aesthetics and layouts) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #0d1117;
+            color: #f0f6fc;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            -webkit-user-select: none;
+            user-select: none;
+            /* スクロールを通常許可 */
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+
+        /* スクロールロック用のヘルパークラス */
+        .scroll-lock {
+            overflow: hidden !important;
+            touch-action: none;
+        }
+
+        /* 3D感とネオン感のあるグリッドセル */
+        .board-cell {
+            background-color: #161b22;
+            box-shadow: inset 0 0 4px rgba(0, 0, 0, 0.6);
+            transition: background-color 0.15s ease, transform 0.1s ease;
+        }
+
+        .board-cell.preview-valid {
+            background-color: rgba(74, 222, 128, 0.4) !important;
+            box-shadow: inset 0 0 8px rgba(74, 222, 128, 0.8) !important;
+        }
+
+        .board-cell.preview-invalid {
+            background-color: rgba(239, 68, 68, 0.3) !important;
+            box-shadow: inset 0 0 8px rgba(239, 68, 68, 0.6) !important;
+        }
+
+        /* ブロックの色の定義 */
+        .block-color-1 { background: linear-gradient(135deg, #ff416c, #ff4b2b); box-shadow: 0 0 8px rgba(255, 75, 43, 0.5); } /* 赤/オレンジ */
+        .block-color-2 { background: linear-gradient(135deg, #1fa2ff, #12d8fa, #29ffc6); box-shadow: 0 0 8px rgba(18, 216, 250, 0.5); } /* シアン/青 */
+        .block-color-3 { background: linear-gradient(135deg, #f12711, #f5af19); box-shadow: 0 0 8px rgba(245, 175, 25, 0.5); } /* 黄色 */
+        .block-color-4 { background: linear-gradient(135deg, #56ab2f, #a8e063); box-shadow: 0 0 8px rgba(168, 224, 99, 0.5); } /* 緑 */
+        .block-color-5 { background: linear-gradient(135deg, #b31217, #e52d27); box-shadow: 0 0 8px rgba(229, 45, 39, 0.5); } /* 紅 */
+        .block-color-6 { background: linear-gradient(135deg, #8a2387, #e94057, #f27121); box-shadow: 0 0 8px rgba(233, 64, 87, 0.5); } /* ピンク/紫 */
+        .block-color-7 { background: linear-gradient(135deg, #00c6ff, #0072ff); box-shadow: 0 0 8px rgba(0, 114, 255, 0.5); } /* 青 */
+        .block-color-8 { background: linear-gradient(135deg, #f4c4f3, #fc67fa); box-shadow: 0 0 8px rgba(252, 103, 250, 0.5); } /* マゼンタ */
+
+        /* ドラッグ中のブロック */
+        .dragging {
+            position: fixed;
+            pointer-events: none;
+            z-index: 50;
+            transform: scale(1.1) translateY(-20px);
+            opacity: 0.9;
+            transition: none !important;
+        }
+
+        /* 消去時のグリッターアニメーション */
+        @keyframes clearPulse {
+            0% { transform: scale(1); filter: brightness(2); }
+            50% { transform: scale(0.95); filter: brightness(3) saturate(1.5); opacity: 0.8; }
+            100% { transform: scale(0); filter: brightness(1); opacity: 0; }
+        }
+
+        .clearing {
+            animation: clearPulse 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+            z-index: 10;
+        }
+
+        /* 補充エリア内のミニブロック */
+        .candidate-container {
+            min-height: 120px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.2s ease;
+            touch-action: none; /* 個別にスワイプ動作を防止 */
+        }
+
+        .candidate-container:hover {
+            transform: scale(1.03);
+        }
+
+        /* メインUIコンテナの微調整 */
+        .game-container {
+            max-width: 500px;
+            touch-action: none; /* 盤面上でのスクロール暴発防止 */
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-between min-h-screen p-4 pb-12">
+
+    <!-- ヘッダー / スコア表示 -->
+    <header class="w-full max-w-md flex justify-between items-center my-2">
+        <div>
+            <h1 class="text-2xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400">BLOCK BLAST</h1>
+            <p class="text-xs text-gray-400">ラインを消してハイスコアを目指せ！</p>
+        </div>
+        <div class="text-right">
+            <div class="text-xs text-gray-400 uppercase tracking-widest">Score</div>
+            <div id="score" class="text-3xl font-black text-amber-400 transition-all duration-300">0</div>
+            <div class="text-[10px] text-gray-500">Best: <span id="best-score">0</span></div>
+        </div>
+    </header>
+
+    <!-- メインのゲーム盤面 -->
+    <main class="w-full game-container aspect-square max-w-[420px] bg-[#1f2937] p-3 rounded-2xl shadow-2xl border border-gray-700 relative my-2">
+        <div id="board" class="grid grid-cols-8 grid-rows-8 gap-1.5 w-full h-full">
+            <!-- JavaScriptで8x8のセルを生成 -->
+        </div>
+
+        <!-- コンボポップアップ表示用 -->
+        <div id="combo-badge" class="absolute inset-0 flex items-center justify-center pointer-events-none opacity-0 scale-50 transition-all duration-300 z-30">
+            <div class="bg-gradient-to-r from-purple-600 to-pink-600 text-white font-extrabold px-6 py-3 rounded-full shadow-lg border-2 border-white text-2xl transform rotate-[-5deg]">
+                <span id="combo-text">2 COMBO!</span>
+            </div>
+        </div>
+    </main>
+
+    <!-- ブロック補充エリア -->
+    <footer class="w-full max-w-md my-4">
+        <div class="bg-[#161b22] rounded-2xl p-4 border border-gray-800 shadow-inner">
+            <div class="text-center text-xs text-gray-500 mb-2">配置するブロックをドラッグ</div>
+            <div class="grid grid-cols-3 gap-3" id="candidates-area">
+                <!-- 候補ブロックが3つ表示される -->
+                <div class="candidate-container bg-[#0d1117] rounded-xl p-2 relative cursor-grab active:cursor-grabbing" id="cand-0" data-index="0"></div>
+                <div class="candidate-container bg-[#0d1117] rounded-xl p-2 relative cursor-grab active:cursor-grabbing" id="cand-1" data-index="1"></div>
+                <div class="candidate-container bg-[#0d1117] rounded-xl p-2 relative cursor-grab active:cursor-grabbing" id="cand-2" data-index="2"></div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- ゲームオーバーモーダル -->
+    <div id="gameover-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 opacity-0 pointer-events-none transition-opacity duration-300">
+        <div class="bg-[#1f2937] border-2 border-red-500 rounded-3xl p-8 max-w-xs w-full text-center shadow-2xl transform scale-95 transition-transform duration-300">
+            <div class="text-red-500 text-5xl mb-4 font-black">GAME OVER</div>
+            <p class="text-gray-300 text-sm mb-6">配置できる空きスペースがなくなりました。</p>
+            
+            <div class="bg-[#161b22] rounded-xl p-4 mb-6">
+                <div class="text-xs text-gray-400">最終スコア</div>
+                <div id="final-score" class="text-4xl font-extrabold text-amber-400 my-1">0</div>
+                <div id="new-record-tag" class="hidden text-xs text-emerald-400 font-bold animate-bounce">★ NEW RECORD! ★</div>
+            </div>
+
+            <button id="restart-btn" class="w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold py-3 px-6 rounded-xl shadow-lg transform transition active:scale-95 text-lg">
+                もう一度プレイする
+            </button>
+        </div>
+    </div>
+
+    <!-- ヘルプとリセット -->
+    <div class="w-full max-w-md flex justify-between items-center text-xs text-gray-500 px-2 mt-2">
+        <span>※ 縦または横が1列揃うとブロックが消滅！</span>
+        <button id="reset-best-btn" class="hover:text-red-400 transition">ベスト更新リセット</button>
+    </div>
+
+    <script>
+        // --- ゲーム定数 & 設定 ---
+        const BOARD_SIZE = 8;
+        
+        // テトリス風ブロック形状（0=空, 1=ブロック）
+        // 形の重心を合わせるため2次元配列で管理
+        const BLOCK_TEMPLATES = [
+            // 1x1
+            { shape: [[1]], color: 1 },
+            // 1x2, 2x1
+            { shape: [[1, 1]], color: 2 },
+            { shape: [[1], [1]], color: 2 },
+            // 1x3, 3x1
+            { shape: [[1, 1, 1]], color: 3 },
+            { shape: [[1], [1], [1]], color: 3 },
+            // 1x4, 4x1
+            { shape: [[1, 1, 1, 1]], color: 7 },
+            { shape: [[1], [1], [1], [1]], color: 7 },
+            // L字型 (2x2)
+            { shape: [[1, 0], [1, 1]], color: 4 },
+            { shape: [[1, 1], [1, 0]], color: 4 },
+            { shape: [[0, 1], [1, 1]], color: 4 },
+            { shape: [[1, 1], [0, 1]], color: 4 },
+            // 2x2 正方形
+            { shape: [[1, 1], [1, 1]], color: 5 },
+            // T字型 (3x2 or 2x3)
+            { shape: [[1, 1, 1], [0, 1, 0]], color: 6 },
+            { shape: [[0, 1, 0], [1, 1, 1]], color: 6 },
+            { shape: [[1, 0], [1, 1], [1, 0]], color: 6 },
+            { shape: [[0, 1], [1, 1], [0, 1]], color: 6 },
+            // 3x3 逆L字型など
+            { shape: [[1, 1, 1], [1, 0, 0], [1, 0, 0]], color: 8 },
+            { shape: [[1, 1, 1], [0, 0, 1], [0, 0, 1]], color: 8 },
+            { shape: [[1, 0, 0], [1, 0, 0], [1, 1, 1]], color: 8 },
+            { shape: [[0, 0, 1], [0, 0, 1], [1, 1, 1]], color: 8 },
+            // 2x3 L字
+            { shape: [[1, 0], [1, 0], [1, 1]], color: 4 },
+            { shape: [[1, 1], [1, 0], [1, 0]], color: 4 }
+        ];
+
+        // --- ゲーム状態管理 ---
+        let boardState = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(0));
+        let score = 0;
+        let bestScore = localStorage.getItem('block_blast_best') ? parseInt(localStorage.getItem('block_blast_best')) : 0;
+        let candidates = [null, null, null]; // 下部スロットのブロックオブジェクト
+
+        // UI要素参照
+        const boardEl = document.getElementById('board');
+        const scoreEl = document.getElementById('score');
+        const bestScoreEl = document.getElementById('best-score');
+        const candidatesArea = document.getElementById('candidates-area');
+        const gameoverModal = document.getElementById('gameover-modal');
+        const finalScoreEl = document.getElementById('final-score');
+        const newRecordTag = document.getElementById('new-record-tag');
+        const restartBtn = document.getElementById('restart-btn');
+        const resetBestBtn = document.getElementById('reset-best-btn');
+        const comboBadge = document.getElementById('combo-badge');
+        const comboText = document.getElementById('combo-text');
+
+        // タッチ/マウス移動でアクティブなドラッグ操作の状態
+        let activeDrag = {
+            element: null,          // ドラッグ中のDOM要素
+            clone: null,            // 追従用クローン
+            candidateIndex: -1,     // どのスロットから引っぱってきたか(0,1,2)
+            offsetX: 0,             // タッチ開始位置とブロックパーツ基準点の差
+            offsetY: 0,
+            originalX: 0,           // 元のスロットでの位置
+            originalY: 0,
+            touchId: null           // マルチタッチ識別のためのタッチID
+        };
+
+        // --- 初期起動処理 ---
+        function initGame() {
+            bestScoreEl.textContent = bestScore;
+            createBoardCells();
+            resetBoardState();
+            generateNewCandidates();
+            updateScoreUI();
+        }
+
+        // 8x8の盤面セルをDOM生成
+        function createBoardCells() {
+            boardEl.innerHTML = '';
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    const cell = document.createElement('div');
+                    cell.classList.add('board-cell', 'rounded-lg', 'w-full', 'h-full');
+                    cell.dataset.row = r;
+                    cell.dataset.col = c;
+                    boardEl.appendChild(cell);
+                }
+            }
+        }
+
+        // 盤面ステートリセット
+        function resetBoardState() {
+            boardState = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(0));
+            renderBoard();
+        }
+
+        // 盤面を現在の配列情報に合わせて再描画
+        function renderBoard() {
+            const cells = boardEl.querySelectorAll('.board-cell');
+            cells.forEach(cell => {
+                const r = parseInt(cell.dataset.row);
+                const c = parseInt(cell.dataset.col);
+                const val = boardState[r][c];
+
+                // クラスを全初期化
+                cell.className = 'board-cell rounded-lg w-full h-full';
+                
+                if (val > 0) {
+                    cell.classList.add(`block-color-${val}`);
+                }
+            });
+        }
+
+        // --- ブロック生成システム ---
+        function generateNewCandidates() {
+            candidates = [];
+            for (let i = 0; i < 3; i++) {
+                const randomTemplate = BLOCK_TEMPLATES[Math.floor(Math.random() * BLOCK_TEMPLATES.length)];
+                candidates.push(JSON.parse(JSON.stringify(randomTemplate))); // ディープコピー
+                renderCandidate(i, randomTemplate);
+            }
+        }
+
+        // 候補ブロックを下部に描画
+        function renderCandidate(index, block) {
+            const container = document.getElementById(`cand-${index}`);
+            container.innerHTML = '';
+            container.style.opacity = '1';
+            container.style.pointerEvents = 'auto';
+
+            if (!block) {
+                container.style.opacity = '0';
+                container.style.pointerEvents = 'none';
+                return;
+            }
+
+            // ブロック形状に基づいてプレビューとなる小さなグリッドを生成
+            const rows = block.shape.length;
+            const cols = block.shape[0].length;
+
+            const grid = document.createElement('div');
+            grid.style.display = 'grid';
+            grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+            grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+            grid.style.gap = '2px';
+            grid.style.width = 'fit-content';
+            grid.style.height = 'fit-content';
+            grid.classList.add('mx-auto');
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const blockPart = document.createElement('div');
+                    blockPart.style.width = '20px';
+                    blockPart.style.height = '20px';
+                    blockPart.classList.add('rounded-sm');
+                    if (block.shape[r][c] === 1) {
+                        blockPart.classList.add(`block-color-${block.color}`);
+                    } else {
+                        blockPart.style.backgroundColor = 'transparent';
+                    }
+                    grid.appendChild(blockPart);
+                }
+            }
+
+            container.appendChild(grid);
+        }
+
+        // --- ドラッグ＆ドロップ実装 (Vanilla Touch & Mouse) ---
+        // ドラッグ開始
+        function startDrag(e, index) {
+            if (!candidates[index]) return;
+
+            e.preventDefault();
+            const clientX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX;
+            const clientY = e.type.includes('touch') ? e.touches[0].clientY : e.clientY;
+            const touchId = e.type.includes('touch') ? e.touches[0].identifier : null;
+
+            const container = document.getElementById(`cand-${index}`);
+
+            // ドラッグ開始と同時に body にスクロールロック用クラスを付与
+            document.body.classList.add('scroll-lock');
+
+            activeDrag.element = container;
+            activeDrag.candidateIndex = index;
+            activeDrag.touchId = touchId;
+
+            // クローンの生成 (盤面のサイズ感に合わせるため、やや大きく再レンダリング)
+            const clone = container.cloneNode(true);
+            clone.classList.add('dragging');
+            
+            // クローンの中身をリサイズして本物っぽく見せる
+            const grid = clone.querySelector('div');
+            if (grid) {
+                // 盤面のセルの実際のサイズを計測して調整
+                const boardCellWidth = boardEl.querySelector('.board-cell').getBoundingClientRect().width;
+                const parts = grid.children;
+                const rows = candidates[index].shape.length;
+                const cols = candidates[index].shape[0].length;
+                
+                grid.style.gap = '3px';
+                let partIdx = 0;
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        const part = parts[partIdx++];
+                        if (part) {
+                            part.style.width = `${boardCellWidth}px`;
+                            part.style.height = `${boardCellWidth}px`;
+                            part.classList.add('rounded-md');
+                        }
+                    }
+                }
+            }
+
+            document.body.appendChild(clone);
+            activeDrag.clone = clone;
+
+            // ポジショニング調整: ブロックパーツの中央またはタッチポイントの下
+            const cloneRect = clone.getBoundingClientRect();
+            activeDrag.offsetX = cloneRect.width / 2;
+            // 指の下で見えなくならないように少し上へオフセット
+            activeDrag.offsetY = cloneRect.height * 0.8;
+
+            updateClonePosition(clientX, clientY);
+
+            // 元のスロットを目立たなくする
+            container.style.opacity = '0.3';
+        }
+
+        function updateClonePosition(clientX, clientY) {
+            if (!activeDrag.clone) return;
+            activeDrag.clone.style.left = `${clientX - activeDrag.offsetX}px`;
+            activeDrag.clone.style.top = `${clientY - activeDrag.offsetY}px`;
+        }
+
+        // 座標から盤面の対象行・列を特定する
+        function getBoardCellUnderCoords(clientX, clientY) {
+            const boardRect = boardEl.getBoundingClientRect();
+            
+            if (clientX < boardRect.left || clientX > boardRect.right ||
+                clientY < boardRect.top || clientY > boardRect.bottom) {
+                return null;
+            }
+
+            const cells = boardEl.querySelectorAll('.board-cell');
+            let closestCell = null;
+            let minDist = Infinity;
+
+            cells.forEach(cell => {
+                const rect = cell.getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+                const dist = Math.hypot(clientX - centerX, clientY - centerY);
+
+                if (dist < minDist && dist < rect.width * 1.5) {
+                    minDist = dist;
+                    closestCell = cell;
+                }
+            });
+
+            if (closestCell) {
+                return {
+                    row: parseInt(closestCell.dataset.row),
+                    col: parseInt(closestCell.dataset.col)
+                };
+            }
+
+            return null;
+        }
+
+        // プレビュー表示のクリーンアップ
+        function clearPreview() {
+            const cells = boardEl.querySelectorAll('.board-cell');
+            cells.forEach(cell => {
+                cell.classList.remove('preview-valid', 'preview-invalid');
+            });
+        }
+
+        // 盤面上の特定位置に候補ブロックが配置できるか検証
+        function canPlaceBlock(startRow, startCol, blockShape) {
+            const blockRows = blockShape.length;
+            const blockCols = blockShape[0].length;
+
+            for (let r = 0; r < blockRows; r++) {
+                for (let c = 0; c < blockCols; c++) {
+                    if (blockShape[r][c] === 1) {
+                        const targetRow = startRow + r;
+                        const targetCol = startCol + c;
+
+                        // 盤面からはみ出る
+                        if (targetRow < 0 || targetRow >= BOARD_SIZE || targetCol < 0 || targetCol >= BOARD_SIZE) {
+                            return false;
+                        }
+                        // 既にブロックが存在する
+                        if (boardState[targetRow][targetCol] > 0) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        // ドラッグイベントリスナー達
+        function handleDragMove(clientX, clientY) {
+            if (!activeDrag.clone) return;
+
+            updateClonePosition(clientX, clientY);
+
+            const block = candidates[activeDrag.candidateIndex];
+            const boardRect = boardEl.getBoundingClientRect();
+            const cellWidth = boardRect.width / BOARD_SIZE;
+
+            // ドラッグクローンの先端(左上)位置を見積もる
+            const blockLeft = clientX - activeDrag.offsetX;
+            const blockTop = clientY - activeDrag.offsetY;
+
+            // その位置に一番近いセルの行・列
+            const targetCell = getBoardCellUnderCoords(blockLeft + cellWidth / 2, blockTop + cellWidth / 2);
+
+            clearPreview();
+
+            if (targetCell) {
+                const canPlace = canPlaceBlock(targetCell.row, targetCell.col, block.shape);
+                const blockRows = block.shape.length;
+                const blockCols = block.shape[0].length;
+
+                // プレビューの描画
+                for (let r = 0; r < blockRows; r++) {
+                    for (let c = 0; c < blockCols; c++) {
+                        if (block.shape[r][c] === 1) {
+                            const tr = targetCell.row + r;
+                            const tc = targetCell.col + c;
+
+                            if (tr >= 0 && tr < BOARD_SIZE && tc >= 0 && tc < BOARD_SIZE) {
+                                const previewCell = boardEl.querySelector(`[data-row="${tr}"][data-col="${tc}"]`);
+                                if (previewCell) {
+                                    previewCell.classList.add(canPlace ? 'preview-valid' : 'preview-invalid');
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function handleDragEnd(clientX, clientY) {
+            if (!activeDrag.clone) return;
+
+            // ドラッグ終了と同時に body のスクロールロック用クラスを除去
+            document.body.classList.remove('scroll-lock');
+
+            const idx = activeDrag.candidateIndex;
+            const block = candidates[idx];
+            const boardRect = boardEl.getBoundingClientRect();
+            const cellWidth = boardRect.width / BOARD_SIZE;
+
+            const blockLeft = clientX - activeDrag.offsetX;
+            const blockTop = clientY - activeDrag.offsetY;
+
+            const targetCell = getBoardCellUnderCoords(blockLeft + cellWidth / 2, blockTop + cellWidth / 2);
+            let placed = false;
+
+            if (targetCell && canPlaceBlock(targetCell.row, targetCell.col, block.shape)) {
+                // ブロックの配置を反映
+                const blockRows = block.shape.length;
+                const blockCols = block.shape[0].length;
+
+                for (let r = 0; r < blockRows; r++) {
+                    for (let c = 0; c < blockCols; c++) {
+                        if (block.shape[r][c] === 1) {
+                            boardState[targetCell.row + r][targetCell.col + c] = block.color;
+                        }
+                    }
+                }
+
+                // スコア加算
+                let blockCellCount = block.shape.flat().filter(v => v === 1).length;
+                addScore(blockCellCount);
+
+                // 候補スロットから取り除く
+                candidates[idx] = null;
+                const container = document.getElementById(`cand-${idx}`);
+                container.innerHTML = '';
+                container.style.opacity = '0';
+                container.style.pointerEvents = 'none';
+
+                placed = true;
+                
+                // 再描画とライン判定
+                renderBoard();
+                checkAndClearLines();
+
+                // 3つのスロットがすべて空になったかチェック
+                if (candidates.every(c => c === null)) {
+                    generateNewCandidates();
+                }
+
+                // ゲームオーバー確認
+                checkGameOver();
+            }
+
+            // 元のスロットのスタイル復元
+            if (!placed) {
+                const container = document.getElementById(`cand-${idx}`);
+                container.style.opacity = '1';
+            }
+
+            // ドラッグ終了処理
+            if (activeDrag.clone) {
+                activeDrag.clone.remove();
+            }
+            clearPreview();
+
+            activeDrag = {
+                element: null,
+                clone: null,
+                candidateIndex: -1,
+                offsetX: 0,
+                offsetY: 0,
+                originalX: 0,
+                originalY: 0,
+                touchId: null
+            };
+        }
+
+        // --- イベントバインド ---
+        function registerDragEvents(index) {
+            const container = document.getElementById(`cand-${index}`);
+
+            container.addEventListener('mousedown', (e) => {
+                if (e.button !== 0) return;
+                startDrag(e, index);
+            });
+
+            container.addEventListener('touchstart', (e) => {
+                startDrag(e, index);
+            }, { passive: false });
+        }
+
+        for (let i = 0; i < 3; i++) {
+            registerDragEvents(i);
+        }
+
+        window.addEventListener('mousemove', (e) => {
+            if (!activeDrag.clone || activeDrag.touchId !== null) return;
+            handleDragMove(e.clientX, e.clientY);
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (!activeDrag.clone || activeDrag.touchId !== null) return;
+            handleDragEnd(e.clientX, e.clientY);
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            if (!activeDrag.clone) return;
+            // ページ全体のスクロールデフォルト挙動を遮断
+            e.preventDefault();
+            const touch = Array.from(e.touches).find(t => t.identifier === activeDrag.touchId);
+            if (touch) {
+                handleDragMove(touch.clientX, touch.clientY);
+            }
+        }, { passive: false });
+
+        window.addEventListener('touchend', (e) => {
+            if (!activeDrag.clone) return;
+            const touch = Array.from(e.changedTouches).find(t => t.identifier === activeDrag.touchId);
+            if (touch) {
+                handleDragEnd(touch.clientX, touch.clientY);
+            }
+        });
+
+        // --- 消去ロジック & スコア ---
+        function checkAndClearLines() {
+            let rowsToClear = [];
+            let colsToClear = [];
+
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                if (boardState[r].every(val => val > 0)) {
+                    rowsToClear.push(r);
+                }
+            }
+
+            for (let c = 0; c < BOARD_SIZE; c++) {
+                let colFull = true;
+                for (let r = 0; r < BOARD_SIZE; r++) {
+                    if (boardState[r][c] === 0) {
+                        colFull = false;
+                        break;
+                    }
+                }
+                if (colFull) {
+                    colsToClear.push(c);
+                }
+            }
+
+            const linesCleared = rowsToClear.length + colsToClear.length;
+            if (linesCleared > 0) {
+                animateClearing(rowsToClear, colsToClear, () => {
+                    rowsToClear.forEach(r => {
+                        for (let c = 0; c < BOARD_SIZE; c++) boardState[r][c] = 0;
+                    });
+                    colsToClear.forEach(c => {
+                        for (let r = 0; r < BOARD_SIZE; r++) boardState[r][c] = 0;
+                    });
+
+                    renderBoard();
+
+                    const basePoints = linesCleared * 100;
+                    const comboBonus = Math.floor(basePoints * (linesCleared - 1) * 0.5);
+                    const totalGained = basePoints + comboBonus;
+                    
+                    addScore(totalGained);
+
+                    if (linesCleared >= 2) {
+                        showComboBadge(linesCleared);
+                    }
+
+                    checkGameOver();
+                });
+            }
+        }
+
+        function animateClearing(rows, cols, callback) {
+            let cellsToAnimate = [];
+
+            rows.forEach(r => {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    cellsToAnimate.push(boardEl.querySelector(`[data-row="${r}"][data-col="${c}"]`));
+                }
+            });
+
+            cols.forEach(c => {
+                for (let r = 0; r < BOARD_SIZE; r++) {
+                    const el = boardEl.querySelector(`[data-row="${r}"][data-col="${c}"]`);
+                    if (!cellsToAnimate.includes(el)) {
+                        cellsToAnimate.push(el);
+                    }
+                }
+            });
+
+            cellsToAnimate.forEach(cell => {
+                if (cell) cell.classList.add('clearing');
+            });
+
+            setTimeout(() => {
+                callback();
+            }, 400);
+        }
+
+        function showComboBadge(lines) {
+            comboText.textContent = `${lines} LINES BLASTED!`;
+            comboBadge.style.opacity = '1';
+            comboBadge.style.transform = 'scale(1.1) rotate([-5deg])';
+
+            setTimeout(() => {
+                comboBadge.style.opacity = '0';
+                comboBadge.style.transform = 'scale(0.5)';
+            }, 1200);
+        }
+
+        function addScore(points) {
+            score += points;
+            updateScoreUI();
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestScoreEl.textContent = bestScore;
+                localStorage.setItem('block_blast_best', bestScore);
+            }
+        }
+
+        function updateScoreUI() {
+            scoreEl.textContent = score;
+            scoreEl.classList.add('scale-110');
+            setTimeout(() => scoreEl.classList.remove('scale-110'), 100);
+        }
+
+        // --- ゲームオーバー判定 ---
+        function checkGameOver() {
+            const activeCandidates = candidates.filter(c => c !== null);
+            if (activeCandidates.length === 0) return;
+
+            let anyPlayable = false;
+
+            for (const candidate of activeCandidates) {
+                if (canPlaceSomewhere(candidate.shape)) {
+                    anyPlayable = true;
+                    break;
+                }
+            }
+
+            if (!anyPlayable) {
+                triggerGameOver();
+            }
+        }
+
+        function canPlaceSomewhere(blockShape) {
+            for (let r = 0; r < BOARD_SIZE; r++) {
+                for (let c = 0; c < BOARD_SIZE; c++) {
+                    if (canPlaceBlock(r, c, blockShape)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function triggerGameOver() {
+            finalScoreEl.textContent = score;
+            
+            if (score >= bestScore && score > 0) {
+                newRecordTag.classList.remove('hidden');
+            } else {
+                newRecordTag.classList.add('hidden');
+            }
+
+            gameoverModal.classList.remove('pointer-events-none');
+            gameoverModal.classList.remove('opacity-0');
+            gameoverModal.querySelector('div').classList.remove('scale-95');
+        }
+
+        // --- ゲーム再起動 ---
+        function restartGame() {
+            score = 0;
+            updateScoreUI();
+            resetBoardState();
+            generateNewCandidates();
+            
+            gameoverModal.classList.add('pointer-events-none');
+            gameoverModal.classList.add('opacity-0');
+            gameoverModal.querySelector('div').classList.add('scale-95');
+        }
+
+        restartBtn.addEventListener('click', restartGame);
+
+        resetBestBtn.addEventListener('click', () => {
+            const confirmReset = confirm("ハイスコアをリセットしますか？");
+            if (confirmReset) {
+                bestScore = 0;
+                localStorage.setItem('block_blast_best', 0);
+                bestScoreEl.textContent = 0;
+            }
+        });
+
+        // アプリケーション初期化
+        window.onload = function() {
+            initGame();
+        };
+    </script>
+</body>
+</html>
