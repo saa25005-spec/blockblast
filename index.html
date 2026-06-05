@@ -6,6 +6,8 @@
     <title>Block Blast Clone</title>
     <!-- Tailwind CSS (Aesthetics and layouts) -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons for premium UI look -->
+    <script src="https://unpkg.com/lucide@latest"></script>
     <style>
         body {
             background-color: #0d1117;
@@ -13,7 +15,6 @@
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             -webkit-user-select: none;
             user-select: none;
-            /* スクロールを通常許可 */
             overflow-y: auto;
             overflow-x: hidden;
         }
@@ -32,13 +33,24 @@
         }
 
         .board-cell.preview-valid {
-            background-color: rgba(74, 222, 128, 0.4) !important;
-            box-shadow: inset 0 0 8px rgba(74, 222, 128, 0.8) !important;
+            background-color: rgba(74, 222, 128, 0.45) !important;
+            box-shadow: inset 0 0 10px rgba(74, 222, 128, 0.9) !important;
         }
 
         .board-cell.preview-invalid {
-            background-color: rgba(239, 68, 68, 0.3) !important;
-            box-shadow: inset 0 0 8px rgba(239, 68, 68, 0.6) !important;
+            background-color: rgba(239, 68, 68, 0.35) !important;
+            box-shadow: inset 0 0 10px rgba(239, 68, 68, 0.7) !important;
+        }
+
+        /* ハンマーモード時のターゲットハイライト */
+        .board-cell.hammer-targetable {
+            cursor: pointer;
+        }
+        .board-cell.hammer-targetable:hover {
+            background-color: rgba(239, 68, 68, 0.5) !important;
+            box-shadow: 0 0 12px rgba(239, 68, 68, 0.8) !important;
+            transform: scale(1.05);
+            z-index: 20;
         }
 
         /* ブロックの色の定義 */
@@ -55,9 +67,8 @@
         .dragging {
             position: fixed;
             pointer-events: none;
-            z-index: 50;
-            transform: scale(1.1) translateY(-20px);
-            opacity: 0.9;
+            z-index: 100;
+            opacity: 0.95;
             transition: none !important;
         }
 
@@ -75,7 +86,7 @@
 
         /* 補充エリア内のミニブロック */
         .candidate-container {
-            min-height: 120px;
+            min-height: 100px;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -83,14 +94,16 @@
             touch-action: none; /* 個別にスワイプ動作を防止 */
         }
 
-        .candidate-container:hover {
-            transform: scale(1.03);
-        }
-
         /* メインUIコンテナの微調整 */
         .game-container {
             max-width: 500px;
             touch-action: none; /* 盤面上でのスクロール暴発防止 */
+        }
+
+        /* アイテム使用中の枠の輝き */
+        .active-item-mode {
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.6);
+            border-color: #ef4444 !important;
         }
     </style>
 </head>
@@ -100,7 +113,7 @@
     <header class="w-full max-w-md flex justify-between items-center my-2">
         <div>
             <h1 class="text-2xl font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-emerald-400">BLOCK BLAST</h1>
-            <p class="text-xs text-gray-400">ラインを消してハイスコアを目指せ！</p>
+            <p class="text-xs text-gray-400">アイテムを駆使してピンチを切り抜けろ！</p>
         </div>
         <div class="text-right">
             <div class="text-xs text-gray-400 uppercase tracking-widest">Score</div>
@@ -109,8 +122,44 @@
         </div>
     </header>
 
+    <!-- アイテムコントロールパネル -->
+    <section class="w-full max-w-md bg-[#161b22] border border-gray-850 rounded-xl p-3 mb-2 flex justify-around items-center">
+        <!-- ハンマーアイテム -->
+        <button id="item-hammer-btn" class="flex flex-col items-center justify-center p-2 rounded-lg hover:bg-gray-800 transition relative">
+            <div class="w-10 h-10 rounded-full bg-red-600/20 border border-red-500 flex items-center justify-center text-red-400">
+                <i data-lucide="gavel" class="w-5 h-5"></i>
+            </div>
+            <span class="text-[10px] text-gray-300 mt-1">ハンマー</span>
+            <span id="hammer-count" class="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">1</span>
+        </button>
+
+        <!-- シャッフルアイテム -->
+        <button id="item-shuffle-btn" class="flex flex-col items-center justify-center p-2 rounded-lg hover:bg-gray-800 transition relative">
+            <div class="w-10 h-10 rounded-full bg-cyan-600/20 border border-cyan-500 flex items-center justify-center text-cyan-400">
+                <i data-lucide="shuffle" class="w-5 h-5"></i>
+            </div>
+            <span class="text-[10px] text-gray-300 mt-1">リシャッフル</span>
+            <span id="shuffle-count" class="absolute -top-1 -right-1 bg-cyan-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">1</span>
+        </button>
+
+        <!-- 回転回数表示（個別ボタンは下に配置） -->
+        <div class="flex flex-col items-center justify-center p-2 relative">
+            <div class="w-10 h-10 rounded-full bg-amber-600/20 border border-amber-500 flex items-center justify-center text-amber-400">
+                <i data-lucide="rotate-cw" class="w-5 h-5"></i>
+            </div>
+            <span class="text-[10px] text-gray-300 mt-1">ブロック回転</span>
+            <span id="rotate-count" class="absolute -top-1 -right-1 bg-amber-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">3</span>
+        </div>
+    </section>
+
+    <!-- ハンマー使用中アナウンス -->
+    <div id="hammer-banner" class="hidden w-full max-w-md bg-red-900/50 border border-red-500 text-red-200 text-xs py-2 px-4 rounded-lg text-center mb-2 animate-pulse">
+        🔨 ハンマーモード作動中！盤面上の消したいブロックを1つ選んでタップしてください。
+        <button id="cancel-hammer-btn" class="underline ml-2 text-white font-bold hover:text-red-300">キャンセル</button>
+    </div>
+
     <!-- メインのゲーム盤面 -->
-    <main class="w-full game-container aspect-square max-w-[420px] bg-[#1f2937] p-3 rounded-2xl shadow-2xl border border-gray-700 relative my-2">
+    <main id="game-board-container" class="w-full game-container aspect-square max-w-[420px] bg-[#1f2937] p-3 rounded-2xl shadow-2xl border border-gray-700 relative my-2 transition-all duration-300">
         <div id="board" class="grid grid-cols-8 grid-rows-8 gap-1.5 w-full h-full">
             <!-- JavaScriptで8x8のセルを生成 -->
         </div>
@@ -126,12 +175,27 @@
     <!-- ブロック補充エリア -->
     <footer class="w-full max-w-md my-4">
         <div class="bg-[#161b22] rounded-2xl p-4 border border-gray-800 shadow-inner">
-            <div class="text-center text-xs text-gray-500 mb-2">配置するブロックをドラッグ</div>
+            <div class="text-center text-xs text-gray-500 mb-2">配置するブロックをドラッグ（回転ボタンで向き変更）</div>
             <div class="grid grid-cols-3 gap-3" id="candidates-area">
-                <!-- 候補ブロックが3つ表示される -->
-                <div class="candidate-container bg-[#0d1117] rounded-xl p-2 relative cursor-grab active:cursor-grabbing" id="cand-0" data-index="0"></div>
-                <div class="candidate-container bg-[#0d1117] rounded-xl p-2 relative cursor-grab active:cursor-grabbing" id="cand-1" data-index="1"></div>
-                <div class="candidate-container bg-[#0d1117] rounded-xl p-2 relative cursor-grab active:cursor-grabbing" id="cand-2" data-index="2"></div>
+                <!-- 候補ブロックが3つ表示される（下にそれぞれ回転ボタンを設置） -->
+                <div class="flex flex-col items-center">
+                    <div class="candidate-container bg-[#0d1117] rounded-xl p-2 w-full relative cursor-grab active:cursor-grabbing" id="cand-0" data-index="0"></div>
+                    <button id="rotate-btn-0" class="mt-2 flex items-center justify-center gap-1 bg-amber-600/80 hover:bg-amber-500 text-white text-[10px] font-bold py-1 px-3 rounded-full transition w-full max-w-[80px]">
+                        <i data-lucide="rotate-cw" class="w-3 h-3"></i> 回転
+                    </button>
+                </div>
+                <div class="flex flex-col items-center">
+                    <div class="candidate-container bg-[#0d1117] rounded-xl p-2 w-full relative cursor-grab active:cursor-grabbing" id="cand-1" data-index="1"></div>
+                    <button id="rotate-btn-1" class="mt-2 flex items-center justify-center gap-1 bg-amber-600/80 hover:bg-amber-500 text-white text-[10px] font-bold py-1 px-3 rounded-full transition w-full max-w-[80px]">
+                        <i data-lucide="rotate-cw" class="w-3 h-3"></i> 回転
+                    </button>
+                </div>
+                <div class="flex flex-col items-center">
+                    <div class="candidate-container bg-[#0d1117] rounded-xl p-2 w-full relative cursor-grab active:cursor-grabbing" id="cand-2" data-index="2"></div>
+                    <button id="rotate-btn-2" class="mt-2 flex items-center justify-center gap-1 bg-amber-600/80 hover:bg-amber-500 text-white text-[10px] font-bold py-1 px-3 rounded-full transition w-full max-w-[80px]">
+                        <i data-lucide="rotate-cw" class="w-3 h-3"></i> 回転
+                    </button>
+                </div>
             </div>
         </div>
     </footer>
@@ -165,37 +229,27 @@
         const BOARD_SIZE = 8;
         
         // テトリス風ブロック形状（0=空, 1=ブロック）
-        // 形の重心を合わせるため2次元配列で管理
         const BLOCK_TEMPLATES = [
-            // 1x1
             { shape: [[1]], color: 1 },
-            // 1x2, 2x1
             { shape: [[1, 1]], color: 2 },
             { shape: [[1], [1]], color: 2 },
-            // 1x3, 3x1
             { shape: [[1, 1, 1]], color: 3 },
             { shape: [[1], [1], [1]], color: 3 },
-            // 1x4, 4x1
             { shape: [[1, 1, 1, 1]], color: 7 },
             { shape: [[1], [1], [1], [1]], color: 7 },
-            // L字型 (2x2)
             { shape: [[1, 0], [1, 1]], color: 4 },
             { shape: [[1, 1], [1, 0]], color: 4 },
             { shape: [[0, 1], [1, 1]], color: 4 },
             { shape: [[1, 1], [0, 1]], color: 4 },
-            // 2x2 正方形
             { shape: [[1, 1], [1, 1]], color: 5 },
-            // T字型 (3x2 or 2x3)
             { shape: [[1, 1, 1], [0, 1, 0]], color: 6 },
             { shape: [[0, 1, 0], [1, 1, 1]], color: 6 },
             { shape: [[1, 0], [1, 1], [1, 0]], color: 6 },
             { shape: [[0, 1], [1, 1], [0, 1]], color: 6 },
-            // 3x3 逆L字型など
             { shape: [[1, 1, 1], [1, 0, 0], [1, 0, 0]], color: 8 },
             { shape: [[1, 1, 1], [0, 0, 1], [0, 0, 1]], color: 8 },
             { shape: [[1, 0, 0], [1, 0, 0], [1, 1, 1]], color: 8 },
             { shape: [[0, 0, 1], [0, 0, 1], [1, 1, 1]], color: 8 },
-            // 2x3 L字
             { shape: [[1, 0], [1, 0], [1, 1]], color: 4 },
             { shape: [[1, 1], [1, 0], [1, 0]], color: 4 }
         ];
@@ -205,6 +259,15 @@
         let score = 0;
         let bestScore = localStorage.getItem('block_blast_best') ? parseInt(localStorage.getItem('block_blast_best')) : 0;
         let candidates = [null, null, null]; // 下部スロットのブロックオブジェクト
+
+        // アイテムストック管理
+        let itemStock = {
+            hammer: 1,
+            rotate: 3,
+            shuffle: 1
+        };
+
+        let activeHammerMode = false; // ハンマーモードが有効かどうか
 
         // UI要素参照
         const boardEl = document.getElementById('board');
@@ -219,6 +282,16 @@
         const comboBadge = document.getElementById('combo-badge');
         const comboText = document.getElementById('combo-text');
 
+        // アイテム系UI
+        const hammerBtn = document.getElementById('item-hammer-btn');
+        const shuffleBtn = document.getElementById('item-shuffle-btn');
+        const hammerCountEl = document.getElementById('hammer-count');
+        const shuffleCountEl = document.getElementById('shuffle-count');
+        const rotateCountEl = document.getElementById('rotate-count');
+        const hammerBanner = document.getElementById('hammer-banner');
+        const cancelHammerBtn = document.getElementById('cancel-hammer-btn');
+        const gameBoardContainer = document.getElementById('game-board-container');
+
         // タッチ/マウス移動でアクティブなドラッグ操作の状態
         let activeDrag = {
             element: null,          // ドラッグ中のDOM要素
@@ -228,7 +301,9 @@
             offsetY: 0,
             originalX: 0,           // 元のスロットでの位置
             originalY: 0,
-            touchId: null           // マルチタッチ識別のためのタッチID
+            touchId: null,          // マルチタッチ識別のためのタッチID
+            targetRow: -1,          // 現在プレビューで重なっている盤面行
+            targetCol: -1           // 現在プレビューで重なっている盤面列
         };
 
         // --- 初期起動処理 ---
@@ -238,6 +313,8 @@
             resetBoardState();
             generateNewCandidates();
             updateScoreUI();
+            updateItemCountUI();
+            lucide.createIcons(); // アイコンレンダリング
         }
 
         // 8x8の盤面セルをDOM生成
@@ -249,6 +326,14 @@
                     cell.classList.add('board-cell', 'rounded-lg', 'w-full', 'h-full');
                     cell.dataset.row = r;
                     cell.dataset.col = c;
+
+                    // ハンマーモード時のクリックイベント
+                    cell.addEventListener('click', () => {
+                        if (activeHammerMode) {
+                            useHammerOnCell(r, c);
+                        }
+                    });
+
                     boardEl.appendChild(cell);
                 }
             }
@@ -268,13 +353,51 @@
                 const c = parseInt(cell.dataset.col);
                 const val = boardState[r][c];
 
-                // クラスを全初期化
+                // クラスを全初期化して元に戻す
                 cell.className = 'board-cell rounded-lg w-full h-full';
                 
                 if (val > 0) {
                     cell.classList.add(`block-color-${val}`);
                 }
+
+                if (activeHammerMode && val > 0) {
+                    cell.classList.add('hammer-targetable');
+                }
             });
+        }
+
+        // アイテム残り個数UIの更新
+        function updateItemCountUI() {
+            hammerCountEl.textContent = itemStock.hammer;
+            shuffleCountEl.textContent = itemStock.shuffle;
+            rotateCountEl.textContent = itemStock.rotate;
+
+            // 回転ボタン自体の活性・非活性管理
+            for (let i = 0; i < 3; i++) {
+                const rBtn = document.getElementById(`rotate-btn-${i}`);
+                if (rBtn) {
+                    if (itemStock.rotate > 0 && candidates[i] !== null) {
+                        rBtn.disabled = false;
+                        rBtn.classList.remove('opacity-40', 'cursor-not-allowed');
+                    } else {
+                        rBtn.disabled = true;
+                        rBtn.classList.add('opacity-40', 'cursor-not-allowed');
+                    }
+                }
+            }
+
+            // ハンマーとシャッフルボタン
+            if (itemStock.hammer <= 0) {
+                hammerBtn.classList.add('opacity-40', 'cursor-not-allowed');
+            } else {
+                hammerBtn.classList.remove('opacity-40', 'cursor-not-allowed');
+            }
+
+            if (itemStock.shuffle <= 0) {
+                shuffleBtn.classList.add('opacity-40', 'cursor-not-allowed');
+            } else {
+                shuffleBtn.classList.remove('opacity-40', 'cursor-not-allowed');
+            }
         }
 
         // --- ブロック生成システム ---
@@ -285,6 +408,7 @@
                 candidates.push(JSON.parse(JSON.stringify(randomTemplate))); // ディープコピー
                 renderCandidate(i, randomTemplate);
             }
+            updateItemCountUI();
         }
 
         // 候補ブロックを下部に描画
@@ -311,7 +435,7 @@
             grid.style.gap = '2px';
             grid.style.width = 'fit-content';
             grid.style.height = 'fit-content';
-            grid.classList.add('mx-auto');
+            grid.classList.add('mx-auto', 'block-grid');
 
             for (let r = 0; r < rows; r++) {
                 for (let c = 0; c < cols; c++) {
@@ -331,10 +455,9 @@
             container.appendChild(grid);
         }
 
-        // --- ドラッグ＆ドロップ実装 (Vanilla Touch & Mouse) ---
-        // ドラッグ開始
+        // --- ドラッグ＆ドロップ実装 ---
         function startDrag(e, index) {
-            if (!candidates[index]) return;
+            if (!candidates[index] || activeHammerMode) return;
 
             e.preventDefault();
             const clientX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX;
@@ -342,6 +465,8 @@
             const touchId = e.type.includes('touch') ? e.touches[0].identifier : null;
 
             const container = document.getElementById(`cand-${index}`);
+            const originalGrid = container.querySelector('.block-grid');
+            if (!originalGrid) return;
 
             // ドラッグ開始と同時に body にスクロールロック用クラスを付与
             document.body.classList.add('scroll-lock');
@@ -349,30 +474,37 @@
             activeDrag.element = container;
             activeDrag.candidateIndex = index;
             activeDrag.touchId = touchId;
+            activeDrag.targetRow = -1;
+            activeDrag.targetCol = -1;
 
-            // クローンの生成 (盤面のサイズ感に合わせるため、やや大きく再レンダリング)
-            const clone = container.cloneNode(true);
+            // 純粋なブロックのグリッド部分だけをディープコピーしてクローンにする (余白パディングの干渉を防ぐ)
+            const clone = originalGrid.cloneNode(true);
             clone.classList.add('dragging');
             
-            // クローンの中身をリサイズして本物っぽく見せる
-            const grid = clone.querySelector('div');
-            if (grid) {
-                // 盤面のセルの実際のサイズを計測して調整
-                const boardCellWidth = boardEl.querySelector('.board-cell').getBoundingClientRect().width;
-                const parts = grid.children;
-                const rows = candidates[index].shape.length;
-                const cols = candidates[index].shape[0].length;
-                
-                grid.style.gap = '3px';
-                let partIdx = 0;
-                for (let r = 0; r < rows; r++) {
-                    for (let c = 0; c < cols; c++) {
-                        const part = parts[partIdx++];
-                        if (part) {
-                            part.style.width = `${boardCellWidth}px`;
-                            part.style.height = `${boardCellWidth}px`;
-                            part.classList.add('rounded-md');
-                        }
+            const boardCellWidth = boardEl.querySelector('.board-cell').getBoundingClientRect().width;
+            const rows = candidates[index].shape.length;
+            const cols = candidates[index].shape[0].length;
+            
+            // クローンのサイズを完璧に盤面の比率に合わせる
+            clone.style.position = 'fixed';
+            clone.style.display = 'grid';
+            clone.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+            clone.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+            clone.style.gap = '3px';
+            clone.style.width = `${boardCellWidth * cols + 3 * (cols - 1)}px`;
+            clone.style.height = `${boardCellWidth * rows + 3 * (rows - 1)}px`;
+            
+            // 各セルのサイズを同期
+            const parts = clone.children;
+            let partIdx = 0;
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const part = parts[partIdx++];
+                    if (part) {
+                        part.style.width = `${boardCellWidth}px`;
+                        part.style.height = `${boardCellWidth}px`;
+                        part.classList.remove('rounded-sm');
+                        part.classList.add('rounded-md');
                     }
                 }
             }
@@ -380,11 +512,10 @@
             document.body.appendChild(clone);
             activeDrag.clone = clone;
 
-            // ポジショニング調整: ブロックパーツの中央またはタッチポイントの下
-            const cloneRect = clone.getBoundingClientRect();
-            activeDrag.offsetX = cloneRect.width / 2;
-            // 指の下で見えなくならないように少し上へオフセット
-            activeDrag.offsetY = cloneRect.height * 0.8;
+            // 指やカーソルがブロックの中心に来るようオフセットを設定
+            activeDrag.offsetX = (boardCellWidth * cols) / 2;
+            // 視認性を上げるために、縦方向に少し上に浮かせる
+            activeDrag.offsetY = (boardCellWidth * rows) * 0.9;
 
             updateClonePosition(clientX, clientY);
 
@@ -402,8 +533,10 @@
         function getBoardCellUnderCoords(clientX, clientY) {
             const boardRect = boardEl.getBoundingClientRect();
             
-            if (clientX < boardRect.left || clientX > boardRect.right ||
-                clientY < boardRect.top || clientY > boardRect.bottom) {
+            // 境界部分を余裕を持って吸着できるように十分なマージンを拡張
+            const margin = 50;
+            if (clientX < boardRect.left - margin || clientX > boardRect.right + margin ||
+                clientY < boardRect.top - margin || clientY > boardRect.bottom + margin) {
                 return null;
             }
 
@@ -417,6 +550,7 @@
                 const centerY = rect.top + rect.height / 2;
                 const dist = Math.hypot(clientX - centerX, clientY - centerY);
 
+                // セルの1.5倍の距離内にあるものを最寄りとして判定
                 if (dist < minDist && dist < rect.width * 1.5) {
                     minDist = dist;
                     closestCell = cell;
@@ -433,7 +567,6 @@
             return null;
         }
 
-        // プレビュー表示のクリーンアップ
         function clearPreview() {
             const cells = boardEl.querySelectorAll('.board-cell');
             cells.forEach(cell => {
@@ -441,7 +574,6 @@
             });
         }
 
-        // 盤面上の特定位置に候補ブロックが配置できるか検証
         function canPlaceBlock(startRow, startCol, blockShape) {
             const blockRows = blockShape.length;
             const blockCols = blockShape[0].length;
@@ -452,11 +584,9 @@
                         const targetRow = startRow + r;
                         const targetCol = startCol + c;
 
-                        // 盤面からはみ出る
                         if (targetRow < 0 || targetRow >= BOARD_SIZE || targetCol < 0 || targetCol >= BOARD_SIZE) {
                             return false;
                         }
-                        // 既にブロックが存在する
                         if (boardState[targetRow][targetCol] > 0) {
                             return false;
                         }
@@ -466,7 +596,6 @@
             return true;
         }
 
-        // ドラッグイベントリスナー達
         function handleDragMove(clientX, clientY) {
             if (!activeDrag.clone) return;
 
@@ -476,21 +605,30 @@
             const boardRect = boardEl.getBoundingClientRect();
             const cellWidth = boardRect.width / BOARD_SIZE;
 
-            // ドラッグクローンの先端(左上)位置を見積もる
+            // クローンの左上の頂点座標
             const blockLeft = clientX - activeDrag.offsetX;
             const blockTop = clientY - activeDrag.offsetY;
 
-            // その位置に一番近いセルの行・列
+            // ブロック[0][0](左上)のマスの中心座標が、盤面のどのセルの上に重なっているかを厳密に判定
             const targetCell = getBoardCellUnderCoords(blockLeft + cellWidth / 2, blockTop + cellWidth / 2);
 
             clearPreview();
+            
+            // 配置可能な座標の状態をリセット
+            activeDrag.targetRow = -1;
+            activeDrag.targetCol = -1;
 
             if (targetCell) {
                 const canPlace = canPlaceBlock(targetCell.row, targetCell.col, block.shape);
                 const blockRows = block.shape.length;
                 const blockCols = block.shape[0].length;
 
-                // プレビューの描画
+                // 配置可能なプレビュー（緑）の場合のみ、ドロップ先座標として更新・記憶
+                if (canPlace) {
+                    activeDrag.targetRow = targetCell.row;
+                    activeDrag.targetCol = targetCell.col;
+                }
+
                 for (let r = 0; r < blockRows; r++) {
                     for (let c = 0; c < blockCols; c++) {
                         if (block.shape[r][c] === 1) {
@@ -509,41 +647,34 @@
             }
         }
 
-        function handleDragEnd(clientX, clientY) {
+        function handleDragEnd() {
             if (!activeDrag.clone) return;
 
-            // ドラッグ終了と同時に body のスクロールロック用クラスを除去
             document.body.classList.remove('scroll-lock');
 
             const idx = activeDrag.candidateIndex;
             const block = candidates[idx];
-            const boardRect = boardEl.getBoundingClientRect();
-            const cellWidth = boardRect.width / BOARD_SIZE;
-
-            const blockLeft = clientX - activeDrag.offsetX;
-            const blockTop = clientY - activeDrag.offsetY;
-
-            const targetCell = getBoardCellUnderCoords(blockLeft + cellWidth / 2, blockTop + cellWidth / 2);
             let placed = false;
 
-            if (targetCell && canPlaceBlock(targetCell.row, targetCell.col, block.shape)) {
-                // ブロックの配置を反映
+            // 保持されていたリアルタイムの配置対象セルを使用
+            const targetRow = activeDrag.targetRow;
+            const targetCol = activeDrag.targetCol;
+
+            if (targetRow !== -1 && targetCol !== -1 && canPlaceBlock(targetRow, targetCol, block.shape)) {
                 const blockRows = block.shape.length;
                 const blockCols = block.shape[0].length;
 
                 for (let r = 0; r < blockRows; r++) {
                     for (let c = 0; c < blockCols; c++) {
                         if (block.shape[r][c] === 1) {
-                            boardState[targetCell.row + r][targetCell.col + c] = block.color;
+                            boardState[targetRow + r][targetCol + c] = block.color;
                         }
                     }
                 }
 
-                // スコア加算
                 let blockCellCount = block.shape.flat().filter(v => v === 1).length;
                 addScore(blockCellCount);
 
-                // 候補スロットから取り除く
                 candidates[idx] = null;
                 const container = document.getElementById(`cand-${idx}`);
                 container.innerHTML = '';
@@ -552,26 +683,23 @@
 
                 placed = true;
                 
-                // 再描画とライン判定
                 renderBoard();
                 checkAndClearLines();
 
-                // 3つのスロットがすべて空になったかチェック
                 if (candidates.every(c => c === null)) {
                     generateNewCandidates();
+                } else {
+                    updateItemCountUI(); // 回転ボタンの有効無効アップデート
                 }
 
-                // ゲームオーバー確認
                 checkGameOver();
             }
 
-            // 元のスロットのスタイル復元
             if (!placed) {
                 const container = document.getElementById(`cand-${idx}`);
                 container.style.opacity = '1';
             }
 
-            // ドラッグ終了処理
             if (activeDrag.clone) {
                 activeDrag.clone.remove();
             }
@@ -585,7 +713,9 @@
                 offsetY: 0,
                 originalX: 0,
                 originalY: 0,
-                touchId: null
+                touchId: null,
+                targetRow: -1,
+                targetCol: -1
             };
         }
 
@@ -614,12 +744,11 @@
 
         window.addEventListener('mouseup', (e) => {
             if (!activeDrag.clone || activeDrag.touchId !== null) return;
-            handleDragEnd(e.clientX, e.clientY);
+            handleDragEnd();
         });
 
         window.addEventListener('touchmove', (e) => {
             if (!activeDrag.clone) return;
-            // ページ全体のスクロールデフォルト挙動を遮断
             e.preventDefault();
             const touch = Array.from(e.touches).find(t => t.identifier === activeDrag.touchId);
             if (touch) {
@@ -630,9 +759,7 @@
         window.addEventListener('touchend', (e) => {
             if (!activeDrag.clone) return;
             const touch = Array.from(e.changedTouches).find(t => t.identifier === activeDrag.touchId);
-            if (touch) {
-                handleDragEnd(touch.clientX, touch.clientY);
-            }
+            handleDragEnd();
         });
 
         // --- 消去ロジック & スコア ---
@@ -713,6 +840,7 @@
             }, 400);
         }
 
+        // 連鎖・コンボ表示
         function showComboBadge(lines) {
             comboText.textContent = `${lines} LINES BLASTED!`;
             comboBadge.style.opacity = '1';
@@ -789,6 +917,15 @@
         function restartGame() {
             score = 0;
             updateScoreUI();
+            
+            // アイテム補充
+            itemStock = {
+                hammer: 1,
+                rotate: 3,
+                shuffle: 1
+            };
+            cancelHammer();
+
             resetBoardState();
             generateNewCandidates();
             
@@ -807,6 +944,101 @@
                 bestScoreEl.textContent = 0;
             }
         });
+
+        // --- アイテムアクション実装 ---
+
+        // 1. リシャッフル
+        shuffleBtn.addEventListener('click', () => {
+            if (itemStock.shuffle <= 0 || activeHammerMode) return;
+            
+            itemStock.shuffle--;
+            generateNewCandidates();
+            updateItemCountUI();
+
+            // シャッフル演出
+            candidatesArea.classList.add('scale-95');
+            setTimeout(() => candidatesArea.classList.remove('scale-95'), 150);
+        });
+
+        // 2. 時計回りに90度回転
+        function rotateBlock(index) {
+            if (itemStock.rotate <= 0 || !candidates[index] || activeHammerMode) return;
+
+            const block = candidates[index];
+            const originalShape = block.shape;
+            const rows = originalShape.length;
+            const cols = originalShape[0].length;
+
+            // 回転後の新しい2次元配列の作成
+            const newShape = Array(cols).fill(null).map(() => Array(rows).fill(0));
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    newShape[c][rows - 1 - r] = originalShape[r][c];
+                }
+            }
+
+            candidates[index].shape = newShape;
+            itemStock.rotate--;
+
+            renderCandidate(index, candidates[index]);
+            updateItemCountUI();
+            checkGameOver(); // 回転したことで配置可能になったか再チェック
+        }
+
+        // 各候補の回転ボタンへのバインド
+        for (let i = 0; i < 3; i++) {
+            document.getElementById(`rotate-btn-${i}`).addEventListener('click', () => {
+                rotateBlock(i);
+            });
+        }
+
+        // 3. ハンマーアイテム
+        hammerBtn.addEventListener('click', () => {
+            if (itemStock.hammer <= 0) return;
+
+            if (activeHammerMode) {
+                cancelHammer();
+            } else {
+                activateHammerMode();
+            }
+        });
+
+        cancelHammerBtn.addEventListener('click', cancelHammer);
+
+        function activateHammerMode() {
+            activeHammerMode = true;
+            hammerBanner.classList.remove('hidden');
+            gameBoardContainer.classList.add('active-item-mode');
+            renderBoard(); // ハイライト可能なセルを強調表示
+        }
+
+        function cancelHammer() {
+            activeHammerMode = false;
+            hammerBanner.classList.add('hidden');
+            gameBoardContainer.classList.remove('active-item-mode');
+            renderBoard();
+        }
+
+        function useHammerOnCell(r, c) {
+            if (boardState[r][c] === 0) return; // 空きマスは対象外
+
+            // 指定マスのブロックを消去
+            boardState[r][c] = 0;
+            itemStock.hammer--;
+
+            // アニメーション用にエフェクトをあてる
+            const cellEl = boardEl.querySelector(`[data-row="${r}"][data-col="${c}"]`);
+            cellEl.classList.add('clearing');
+
+            setTimeout(() => {
+                renderBoard();
+                checkAndClearLines(); // ハンマー破壊により他の一列が揃う可能性があるため
+                cancelHammer();
+                updateItemCountUI();
+                checkGameOver(); // 盤面が空いたことで配置可能になったか確認
+            }, 300);
+        }
 
         // アプリケーション初期化
         window.onload = function() {
